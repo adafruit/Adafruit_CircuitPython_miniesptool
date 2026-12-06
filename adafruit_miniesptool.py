@@ -39,6 +39,15 @@ import time
 
 from digitalio import Direction
 
+try:
+    from typing import List, Optional, Tuple
+
+    from busio import UART
+    from circuitpython_typing import ReadableBuffer
+    from digitalio import DigitalInOut
+except ImportError:
+    pass
+
 __version__ = "0.0.0+auto.0"
 __repo__ = "https://github.com/adafruit/Adafruit_CircuitPython_miniesptool.git"
 
@@ -99,13 +108,13 @@ class miniesptool:
 
     def __init__(
         self,
-        uart,
-        gpio0_pin,
-        reset_pin,
+        uart: UART,
+        gpio0_pin: DigitalInOut,
+        reset_pin: DigitalInOut,
         *,
-        flashsize,
-        baudrate=ESP_ROM_BAUD,
-    ):
+        flashsize: int,
+        baudrate: int = ESP_ROM_BAUD,
+    ) -> None:
         gpio0_pin.direction = Direction.OUTPUT
         reset_pin.direction = Direction.OUTPUT
         self._gpio0pin = gpio0_pin
@@ -114,31 +123,31 @@ class miniesptool:
         self._uart.baudrate = baudrate
         self._debug = False
         self._efuses = [0] * 4
-        self._chipfamily = None
-        self._chipname = None
+        self._chipfamily: Optional[int] = None
+        self._chipname: Optional[str] = None
         self._flashsize = flashsize
         self._flash_write_size = self.FLASH_WRITE_SIZE
         # self._debug_led = DigitalInOut(board.D13)
         # self._debug_led.direction = Direction.OUTPUT
 
     @property
-    def debug(self):
+    def debug(self) -> bool:
         """Print out all sent/received UART data plus some debugging output"""
         return self._debug
 
     @debug.setter
-    def debug(self, flag):
+    def debug(self, flag: bool) -> None:
         self._debug = flag
 
     @property
-    def baudrate(self):
+    def baudrate(self) -> int:
         """The baudrate of the UART connection. On ESP8266 we cannot change
         this once we've started syncing. On ESP32 we must start at 115200 and
         then manually change to higher speeds if desired"""
         return self._uart.baudrate
 
     @baudrate.setter
-    def baudrate(self, baud):
+    def baudrate(self, baud: int) -> None:
         if self._chipfamily == ESP8266:
             raise NotImplementedError("Baud rate can only change on ESP32")
         buffer = struct.pack("<II", baud, 0)
@@ -148,7 +157,7 @@ class miniesptool:
         self._uart.reset_input_buffer()
         self.check_command(ESP_CHANGE_BAUDRATE, buffer)
 
-    def md5(self, offset, size):
+    def md5(self, offset: int, size: int) -> str:
         """On ESP32 we can ask the ROM bootloader to calculate an MD5 on the
         SPI flash memory, from a location over a size in bytes. Returns a
         string with the MD5 in lowercase"""
@@ -160,7 +169,7 @@ class miniesptool:
         return "".join([chr(i) for i in md5])
 
     @property
-    def mac_addr(self):
+    def mac_addr(self) -> List[int]:
         """The MAC address burned into the OTP memory of the ESP chip"""
         mac_addr = [0] * 6
         mac0, mac1, mac2, mac3 = self._efuses
@@ -197,7 +206,7 @@ class miniesptool:
         return mac_addr
 
     @property
-    def chip_type(self):
+    def chip_type(self) -> Optional[int]:
         """Assigns ESP32, ESP32-C6, or ESP8266 based on which chip type we're talking to"""
         if not self._chipfamily:
             # Check for ESP32 or ESP8266
@@ -214,7 +223,7 @@ class miniesptool:
         return self._chipfamily
 
     @property
-    def chip_name(self):
+    def chip_name(self) -> Optional[str]:
         """The specific name of the chip, e.g. ESP8266EX, to the best
         of our ability to determine without a stub bootloader."""
         self.chip_type
@@ -231,7 +240,7 @@ class miniesptool:
             return "ESP32-C6"
         return None
 
-    def _read_efuses(self):
+    def _read_efuses(self) -> None:
         """Read the OTP data for this chip and store into _efuses array"""
         # Attempt to read MAC from efuse registers
         if self._chipfamily == ESP8266:
@@ -246,7 +255,7 @@ class miniesptool:
         for i in range(4):
             self._efuses[i] = self.read_register(base_addr + 4 * i)
 
-    def get_erase_size(self, offset, size):
+    def get_erase_size(self, offset: int, size: int) -> int:
         """Calculate an erase size given a specific size in bytes.
         Provides a workaround for the bootloader erase bug on ESP8266."""
 
@@ -262,7 +271,7 @@ class miniesptool:
             return (num_sectors + 1) // 2 * sector_size
         return (num_sectors - head_sectors) * sector_size
 
-    def flash_begin(self, *, size=0, offset=0):
+    def flash_begin(self, *, size: int = 0, offset: int = 0) -> int:
         """Prepare for flashing by attaching SPI chip and erasing the
         number of blocks requred."""
         if self._chipfamily in {ESP32, ESP32C6}:
@@ -294,7 +303,13 @@ class miniesptool:
             print(f"Took {time.monotonic() - stamp:.2f}s to erase {num_blocks} flash blocks")
         return num_blocks
 
-    def check_command(self, opcode, buffer, checksum=0, timeout=0.1):
+    def check_command(
+        self,
+        opcode: int,
+        buffer: ReadableBuffer,
+        checksum: int = 0,
+        timeout: float = 0.1,
+    ) -> Tuple[List[int], List[int]]:
         """Send a command packet, check that the command succeeded and
         return a tuple with the value and data.
         See the ESP Serial Protocol for more details on what value/data are"""
@@ -317,7 +332,7 @@ class miniesptool:
             raise RuntimeError(f"Command failure error code 0x{status[1]:02x}")
         return (value, data)
 
-    def send_command(self, opcode, buffer):
+    def send_command(self, opcode: int, buffer: ReadableBuffer) -> None:
         """Send a slip-encoded, checksummed command over the UART,
         does not check response"""
         self._uart.reset_input_buffer()
@@ -339,11 +354,13 @@ class miniesptool:
             print("Writing:", bytearray(packet))
         self._uart.write(bytearray(packet))
 
-    def get_response(self, opcode, timeout=0.1):
+    def get_response(
+        self, opcode: int, timeout: float = 0.1
+    ) -> Tuple[Optional[List[int]], Optional[List[int]]]:
         """Read response data and decodes the slip packet, then parses
         out the value/data and returns as a tuple of (value, data) where
         each is a list of bytes"""
-        reply = []
+        reply: List[int] = []
 
         stamp = time.monotonic()
         packet_length = 0
@@ -389,7 +406,7 @@ class miniesptool:
             print("value:", [hex(i) for i in value], "data:", [hex(i) for i in data])
         return (value, data)
 
-    def read_register(self, reg):
+    def read_register(self, reg: int) -> int:
         """Read a register within the ESP chip RAM, returns a 4-element list"""
         if self._debug:
             print(f"Reading register 0x{reg:08x}")
@@ -397,7 +414,7 @@ class miniesptool:
         register = self.check_command(ESP_READ_REG, packet)[0]
         return struct.unpack("I", bytearray(register))[0]
 
-    def reset(self, program_mode=False):
+    def reset(self, program_mode: bool = False) -> None:
         """Perform a hard-reset into ROM bootloader using gpio0 and reset"""
         print("Resetting")
         self._gpio0pin.value = not program_mode
@@ -406,7 +423,7 @@ class miniesptool:
         self._resetpin.value = True
         time.sleep(1.0)
 
-    def flash_block(self, data, seq, timeout=0.1):
+    def flash_block(self, data: bytes, seq: int, timeout: float = 0.1) -> None:
         """Send one block of data to program into SPI Flash memory"""
         self.check_command(
             ESP_FLASH_DATA,
@@ -415,7 +432,7 @@ class miniesptool:
             timeout=timeout,
         )
 
-    def flash_file(self, filename, offset=0, md5=None):
+    def flash_file(self, filename: str, offset: int = 0, md5: Optional[str] = None) -> None:
         """Program a full, uncompressed binary file into SPI Flash at
         a given offset. If an ESP32 and md5 string is passed in, will also
         verify memory. ESP8266 does not have checksum memory verification in
@@ -452,7 +469,7 @@ class miniesptool:
                 if md5 != calcd:
                     raise RuntimeError("MD5 mismatch, calculated:", calcd)
 
-    def _sync(self):
+    def _sync(self) -> bool:
         """Perform a soft-sync using AT sync packets, does not perform
         any hardware resetting"""
         self.send_command(0x08, SYNC_PACKET)
@@ -464,7 +481,7 @@ class miniesptool:
                 return True
         return False
 
-    def sync(self):
+    def sync(self) -> bool:
         """Put into ROM bootload mode & attempt to synchronize with the
         ESP ROM bootloader, we will retry a few times"""
         self.reset(True)
@@ -478,14 +495,14 @@ class miniesptool:
         raise RuntimeError("Couldn't sync to ESP")
 
     @staticmethod
-    def checksum(data, state=ESP_CHECKSUM_MAGIC):
+    def checksum(data: ReadableBuffer, state: int = ESP_CHECKSUM_MAGIC) -> int:
         """Calculate checksum of a blob, as it is defined by the ROM"""
         for b in data:
             state ^= b
         return state
 
     @staticmethod
-    def slip_encode(buffer):
+    def slip_encode(buffer: ReadableBuffer) -> bytearray:
         """Take a bytearray buffer and return back a new bytearray where
         0xdb is replaced with 0xdb 0xdd and 0xc0 is replaced with 0xdb 0xdc"""
         encoded = []
